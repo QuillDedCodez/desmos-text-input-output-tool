@@ -16,20 +16,18 @@ const fileInput = document.getElementById("file_input");
 const feedback = document.getElementById("feedback");
 const charCount = document.getElementById("char_count");
 
-btnImport.disabled = true;
+let activeTab = null;
+let onDesmosPage = false;
 
-function checkTab() {
-    browser.tabs.query({ active: true, currentWindow: true }, (tabs) => {
-        const url = tabs[0].url;
-        const isDesmos = url && url.includes("desmos.com");
-        btnExport.disabled = !isDesmos;
-        btnImport.disabled = !isDesmos || !isValidJson(editor.getValue());
-        if (!isDesmos) {
-            setFeedback("Not on Desmos page", true);
-        } else {
-            updateStats(); // re-enable based on content
-        }
-    });
+btnImport.disabled = true;
+btnExport.disabled = true;
+
+function errorText(err) {
+    const msg = (err && err.message) || String(err);
+    if (/Receiving end does not exist|Could not establish connection/i.test(msg)) {
+        return msg + " - reload the Desmos tab after installing the extension";
+    }
+    return msg;
 }
 
 function isValidJson(str) {
@@ -48,34 +46,55 @@ function updateStats() {
         btnImport.disabled = true;
         setFeedback("");
     } else if (isValidJson(val)) {
-        btnImport.disabled = false;
+        btnImport.disabled = !onDesmosPage;
         setFeedback("✓ Valid JSON");
     } else {
         btnImport.disabled = true;
         setFeedback("✗ Invalid JSON — check syntax", true);
     }
-    checkTab(); // ensure import is disabled if not on desmos
+}
+
+function checkTab() {
+    browser.tabs.query({ active: true, currentWindow: true }).then((tabs) => {
+        activeTab = tabs[0] || null;
+        const url = activeTab && activeTab.url;
+        onDesmosPage = !!(url && url.includes("desmos.com"));
+        btnExport.disabled = !onDesmosPage;
+        updateStats();
+        if (!onDesmosPage) setFeedback("Not on Desmos page", true);
+    }).catch((err) => {
+        setFeedback("✗ " + errorText(err), true);
+    });
 }
 
 editor.getSession().on("change", updateStats);
 
+function sendToActiveTab(message) {
+    if (!activeTab) return Promise.reject(new Error("No active tab"));
+    return Promise.resolve(browser.tabs.sendMessage(activeTab.id, message));
+}
+
 // Export
 btnExport.addEventListener("click", () => {
-    browser.tabs.query({ active: true, currentWindow: true }, (tabs) => {
-        browser.tabs.sendMessage(tabs[0].id, { message: "export" }, (response) => {
-            editor.setValue(response, -1);
-            setFeedback("✓ Exported");
-        });
+    setFeedback("Exporting...");
+    sendToActiveTab({ message: "export" }).then((response) => {
+        if (!response || !response.ok) throw new Error((response && response.error) || "Export failed");
+        editor.setValue(response.state, -1);
+        setFeedback("✓ Exported");
+    }).catch((err) => {
+        setFeedback("✗ " + errorText(err), true);
     });
 });
 
 // Import
 btnImport.addEventListener("click", () => {
-    browser.tabs.query({ active: true, currentWindow: true }, (tabs) => {
-        const state_json = editor.getValue();
-        browser.tabs.sendMessage(tabs[0].id, { message: "import", state_json }, () => {
-            setFeedback("✓ Imported");
-        });
+    const state_json = editor.getValue();
+    setFeedback("Importing...");
+    sendToActiveTab({ message: "import", state_json }).then((response) => {
+        if (!response || !response.ok) throw new Error((response && response.error) || "Import failed");
+        setFeedback("✓ Imported");
+    }).catch((err) => {
+        setFeedback("✗ " + errorText(err), true);
     });
 });
 
@@ -90,11 +109,16 @@ btnCopy.addEventListener("click", () => {
 btnDownload.addEventListener("click", () => {
     const val = editor.getValue();
     if (!val) return setFeedback("✗ Nothing to download", true);
+    let filename = "desmos-graph.json";
+    try {
+        const data = JSON.parse(val);
+        if (data && data.cells && data.doc) filename = "desmos-notebook.json";
+    } catch { /* keep default filename for non-JSON text */ }
     const blob = new Blob([val], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "desmos-graph.json";
+    a.download = filename;
     a.click();
     URL.revokeObjectURL(url);
     setFeedback("✓ Downloaded");

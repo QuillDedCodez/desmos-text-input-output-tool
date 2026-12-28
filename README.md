@@ -16,12 +16,12 @@
 
 ---
 
-A browser extension for Chrome and Firefox that lets you export any Desmos graph as raw JSON and import it back - useful for backups, sharing, or building on top of someone else's work.
+A browser extension for Chrome and Firefox that lets you export any Desmos graph or notebook as raw JSON and import it back - useful for backups, sharing, or building on top of someone else's work.
 
 ## Features
 
-- **Export graphs** - Save any Desmos calculator state as JSON with one click, copied straight to clipboard
-- **Import graphs** - Paste JSON into the editor and load it directly into Desmos
+- **Export graphs and notebooks** - Save any Desmos calculator or Notebook state as JSON with one click, copied straight to clipboard
+- **Import graphs and notebooks** - Paste JSON into the editor and load it directly into Desmos
 - **Ace editor** - Syntax-highlighted, validated JSON editor built into the popup
 - **Dark mode** - Full dark theme support
 - **Keyboard shortcuts** - Faster workflow without reaching for the mouse
@@ -52,15 +52,18 @@ Install from the [Chrome Web Store](https://chromewebstore.google.com/detail/des
 
 ## Usage
 
-1. Navigate to [desmos.com/calculator](https://www.desmos.com/calculator)
+> After installing or reloading the extension, refresh any already-open Desmos tab so its content script becomes active.
+
+1. Navigate to a supported Desmos tool, for example [desmos.com/calculator](https://www.desmos.com/calculator), [desmos.com/3d](https://www.desmos.com/3d), or [desmos.com/notebook](https://www.desmos.com/notebook)
 2. Click the extension icon in your browser toolbar
 
 **To export:**
-- Click **Export** - the graph's JSON is copied to your clipboard
+- Click **Export** - the graph or notebook JSON is copied to your clipboard
 
 **To import:**
 - Paste JSON into the editor
-- Click **Import** - the graph loads into Desmos immediately
+- Click **Import** - the graph or notebook loads into Desmos immediately
+- Notebook JSON replaces the contents of the current notebook tab and marks it as unsaved, so open a blank [desmos.com/notebook](https://www.desmos.com/notebook) tab first for a clean import
 
 ---
 
