@@ -34,6 +34,45 @@ function isValidJson(str) {
     try { JSON.parse(str); return true; } catch { return false; }
 }
 
+function isNotebookState(data) {
+    return Boolean(
+        data &&
+        typeof data === "object" &&
+        !Array.isArray(data) &&
+        data.cells &&
+        typeof data.cells === "object" &&
+        !Array.isArray(data.cells) &&
+        data.doc &&
+        typeof data.doc === "object" &&
+        Array.isArray(data.doc.content)
+    );
+}
+
+function escapeHtmlAttr(str) {
+    return str
+        .replace(/&/g, "&amp;")
+        .replace(/"/g, "&quot;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+}
+
+// Wrap notebook JSON in Desmos Notebook's native ProseMirror clipboard format
+// so pasting directly into any desmos.com/notebook tab works without the extension.
+function buildNotebookClipboardHtml(state) {
+    const payload = JSON.stringify({
+        type: "application/desmos-notebook+json",
+        data: {
+            slice: {
+                content: state.doc.content,
+                openStart: 0,
+                openEnd: 0,
+            },
+            cells: state.cells,
+        },
+    });
+    return `<div data-dcg-clipboard-format="dcg-notebook-slice" data-dcg-clipboard-payload="${escapeHtmlAttr(payload)}"></div>`;
+}
+
 function setFeedback(msg, isError = false) {
     feedback.textContent = msg;
     feedback.style.color = isError ? "#e74c3c" : "#2ecc71";
@@ -99,10 +138,33 @@ btnImport.addEventListener("click", () => {
 });
 
 // Copy to clipboard
-btnCopy.addEventListener("click", () => {
-    navigator.clipboard.writeText(editor.getValue()).then(() => {
-        setFeedback("✓ Copied to clipboard");
-    });
+btnCopy.addEventListener("click", async () => {
+    const val = editor.getValue();
+    try {
+        let parsed = null;
+        try { parsed = JSON.parse(val); } catch { /* plain text copy */ }
+
+        if (isNotebookState(parsed) && typeof ClipboardItem !== "undefined" && navigator.clipboard.write) {
+            const html = buildNotebookClipboardHtml(parsed);
+            await navigator.clipboard.write([
+                new ClipboardItem({
+                    "text/plain": new Blob([val], { type: "text/plain" }),
+                    "text/html": new Blob([html], { type: "text/html" }),
+                }),
+            ]);
+            setFeedback("✓ Copied (JSON + Notebook)");
+        } else {
+            await navigator.clipboard.writeText(val);
+            setFeedback("✓ Copied to clipboard");
+        }
+    } catch (err) {
+        // Fall back to plain text copy if multi-type clipboard write fails.
+        navigator.clipboard.writeText(val).then(() => {
+            setFeedback("✓ Copied to clipboard");
+        }).catch(() => {
+            setFeedback("✗ " + errorText(err), true);
+        });
+    }
 });
 
 // Download as .json file
@@ -112,7 +174,7 @@ btnDownload.addEventListener("click", () => {
     let filename = "desmos-graph.json";
     try {
         const data = JSON.parse(val);
-        if (data && data.cells && data.doc) filename = "desmos-notebook.json";
+        if (isNotebookState(data)) filename = "desmos-notebook.json";
     } catch { /* keep default filename for non-JSON text */ }
     const blob = new Blob([val], { type: "application/json" });
     const url = URL.createObjectURL(blob);
