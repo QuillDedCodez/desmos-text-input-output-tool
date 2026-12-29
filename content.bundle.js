@@ -1,57 +1,53 @@
 (() => {
-  const errorMessage = (err) => (err && err.message) || String(err);
-
-  // Inject the page-context bridge. It must run in the page world to reach Calc/Notebook.
+  const errMsg = (e) => (e && e.message) || String(e);
   const script = document.createElement("script");
   script.src = browser.runtime.getURL("injected.js");
   script.onload = function () { this.remove(); };
   (document.head || document.documentElement).appendChild(script);
 
-  let exportResult = { ok: false, error: "Desmos bridge is not ready yet - reload the page" };
-  let importResult = { ok: false, error: "Desmos bridge did not respond" };
+  const res = {
+    export: { ok: false, error: "Desmos bridge is not ready yet - reload the page" },
+    import: { ok: false, error: "Desmos bridge did not respond" },
+    context: { ok: false, error: "Desmos bridge did not respond" },
+  };
+  window.addEventListener("getStateResult", (e) => { res.export = e.detail; });
+  window.addEventListener("setStateResult", (e) => { res.import = e.detail; });
+  window.addEventListener("contextResult", (e) => { res.context = e.detail; });
 
-  window.addEventListener("getStateResult", (event) => { exportResult = event.detail; });
-  window.addEventListener("setStateResult", (event) => { importResult = event.detail; });
-
-  browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
-    if (!message) return;
-
-    if (message.message === "export") {
-      exportResult = { ok: false, error: "Desmos bridge did not respond" };
+  browser.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+    if (!msg) return;
+    if (msg.message === "context") {
+      res.context = { ok: false, error: "Desmos bridge did not respond" };
+      window.dispatchEvent(new CustomEvent("execPageFuncContext"));
+      return sendResponse(res.context);
+    }
+    if (msg.message === "export") {
+      res.export = { ok: false, error: "Desmos bridge did not respond" };
       window.dispatchEvent(new CustomEvent("execPageFuncExport"));
-      if (!exportResult || !exportResult.ok) {
-        sendResponse({ ok: false, error: (exportResult && exportResult.error) || "Export failed" });
-        return;
+      if (!res.export || !res.export.ok) {
+        return sendResponse({ ok: false, error: (res.export && res.export.error) || "Export failed" });
       }
       try {
-        sendResponse({ ok: true, state: JSON.stringify(exportResult.state, null, 2) });
-      } catch (err) {
-        sendResponse({ ok: false, error: errorMessage(err) });
+        return sendResponse({ ok: true, state: JSON.stringify(res.export.state, null, 2), meta: res.export.meta || null });
+      } catch (e) {
+        return sendResponse({ ok: false, error: errMsg(e) });
       }
-      return;
     }
-
-    if (message.message === "import") {
+    if (msg.message === "import") {
       let state;
       try {
-        state = JSON.parse(message.state_json);
-      } catch (err) {
-        sendResponse({ ok: false, error: "Invalid JSON: " + errorMessage(err) });
-        return;
+        state = JSON.parse(msg.state_json);
+      } catch (e) {
+        return sendResponse({ ok: false, error: "Invalid JSON: " + errMsg(e) });
       }
-
-      importResult = { ok: false, error: "Desmos bridge did not respond" };
+      res.import = { ok: false, error: "Desmos bridge did not respond" };
       try {
-        // Firefox content scripts need cloneInto before passing an object to page events.
         const detail = typeof cloneInto !== "undefined" ? cloneInto(state, document.defaultView) : state;
         window.dispatchEvent(new CustomEvent("execPageFuncImport", { detail }));
-      } catch (err) {
-        sendResponse({ ok: false, error: errorMessage(err) });
-        return;
+      } catch (e) {
+        return sendResponse({ ok: false, error: errMsg(e) });
       }
-      sendResponse(importResult && typeof importResult === "object"
-        ? importResult
-        : { ok: false, error: "Import failed" });
+      sendResponse(res.import && typeof res.import === "object" ? res.import : { ok: false, error: "Import failed" });
     }
   });
 })();
